@@ -113,7 +113,6 @@ export const fetchAndSaveLeadsByStatus = async (
 ): Promise<number> => {
   const statusId = Number(LEAD_STATUS_ID_MAP[statusType]);
   console.log(`[LEAD] Fetching for status: ${statusType} (StatusId: ${statusId})`);
-  console.log('Token:', token);
   const res = await fetchLeadListStatuswiseApi(token, { StatusId: statusId });
 console.log(`Response of ${statusType}: `,res);
   if (!res.DataRecord?.length) {

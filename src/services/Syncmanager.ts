@@ -15,8 +15,12 @@
 
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { uploadPendingImages } from './Imageuploadservice';
-import { getPendingCount, resetStuckUploads } from '../database/imageCaptureDb';
-import { syncPendingVehicleDetails } from './VehicleDetailService';
+import { getPendingCount, resetStuckUploads, resetFailedUploads } from '../database/imageCaptureDb';
+import {
+  syncPendingVehicleDetails,
+  getPendingVehicleDetailsCount,
+  resetRejectedVehicleDetails,
+} from './VehicleDetailService';
 import { syncPendingLeads } from './LeadService';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -147,21 +151,26 @@ export const SyncManager = {
       _unsubscribeNetInfo();
     }
 
-    // ✅ FIX: Stuck 'uploading' images ko reset karo (app kill recovery)
-    resetStuckUploads().catch(e =>
-      console.error('[SyncManager] resetStuckUploads error:', e)
-    );
+    // App start recovery: stuck 'uploading', 3-baar-fail images aur rejected vehicle details ko phir mauka
+    const recovery = Promise.all([
+      resetStuckUploads(),
+      resetFailedUploads(),
+      resetRejectedVehicleDetails(),
+    ]).catch(e => console.error('[SyncManager] Recovery reset error:', e));
 
     // Current network state check karo
     NetInfo.fetch().then(async state => {
+      await recovery;
       const isConnected = state.isConnected && state.isInternetReachable !== false;
       _wasOffline = !isConnected;
 
-      // Agar online hai aur pending hai toh turant upload karo
+      // Online hai aur images YA vehicle details pending hain → turant sync
+      // (pehle sirf images check hoti thi — images ho chuki hon aur details atki hon toh kabhi sync nahi hota tha)
       if (isConnected) {
         const pending = await getPendingCount();
-        if (pending > 0) {
-          console.log(`[SyncManager] Online with ${pending} pending — uploading...`);
+        const pendingDetails = await getPendingVehicleDetailsCount();
+        if (pending > 0 || pendingDetails > 0) {
+          console.log(`[SyncManager] Online with ${pending} images + ${pendingDetails} vehicle details pending — syncing...`);
           await runUpload();
         } else {
           notify('idle', 0);

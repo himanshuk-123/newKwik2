@@ -506,15 +506,17 @@ export const syncPendingVehicleDetails = async (token: string): Promise<{ synced
           [item.id]
         );
         failed++;
-        console.warn(`[VDS] Server rejected #${item.id}: ${res.MESSAGE}`);
+        console.warn(`[VDS] Server rejected #${item.id} (lead: ${leadId}): ${res.ERROR} ${res.MESSAGE}`);
       }
     } catch (e) {
+      // Network / timeout error — server ne mana nahi kiya, isliye retry limit me count nahi karte.
+      // Agli sync (internet aane / app khulne / foreground) pe phir try hoga.
       await run(
-        "UPDATE pending_vehicle_details SET retry_count = retry_count + 1, last_tried_at = CURRENT_TIMESTAMP WHERE id = ?",
+        "UPDATE pending_vehicle_details SET last_tried_at = CURRENT_TIMESTAMP WHERE id = ?",
         [item.id]
       );
       failed++;
-      console.error(`[VDS] Sync error for #${item.id}:`, e);
+      console.error(`[VDS] Network error for #${item.id} (will retry):`, e);
     }
   }
 
@@ -523,6 +525,17 @@ export const syncPendingVehicleDetails = async (token: string): Promise<{ synced
 
   console.log(`[VDS] Sync done: ${synced} synced, ${failed} failed, ${skipped} skipped (images pending)`);
   return { synced, failed, skipped };
+};
+
+/**
+ * Server ne 3 baar reject kiya ho toh bhi app start pe phir 3 mauke do
+ * (jaise token refresh ke baad ya server fix hone ke baad submit ho jaye).
+ */
+export const resetRejectedVehicleDetails = async (): Promise<void> => {
+  await run(
+    "UPDATE pending_vehicle_details SET retry_count = 0 WHERE status = 'pending' AND retry_count >= 3",
+    []
+  );
 };
 
 /**

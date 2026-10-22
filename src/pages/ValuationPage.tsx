@@ -519,15 +519,9 @@ const ValuationPage = () => {
 
   const getClickedImage = useCallback((side: string) => getSideUpload(side)?.localUri || "", [getSideUpload]);
 
-  const isOptionalStep = useCallback((sideName: string) => {
-    const name = (sideName || '').toLowerCase().trim();
-    if (name.includes('optional')) return true;
-    const step = steps.find(s => s.Name === sideName);
-    if (step && ((step as any).IsMandatory === false || (step as any).IsMandatory === 'false' || (step as any).IsMandatory === 0)) {
-      return true;
-    }
-    return false;
-  }, [steps]);
+  // Client requirement: har vehicle ke liye saare image cards mandatory hain —
+  // "Optional" naam wale aur server pe IsMandatory=false wale cards bhi.
+  const isOptionalStep = useCallback((_sideName: string) => false, []);
 
   const mandatoryImageSides = useMemo(() => {
     return clickableImageSides.filter(s => !isOptionalStep(s));
@@ -538,6 +532,13 @@ const ValuationPage = () => {
     return mandatoryImageSides.every(s => !!getClickedImage(s));
   }, [mandatoryImageSides, getClickedImage]);
 
+  // Client requirement: Information Record ke saare questions bhi mandatory hain
+  const isAllInfoAnswered = useCallback(() => {
+    return optionalInfoItems.every(item => !!optionalInfoQuestionAnswer?.[item.Questions || ""]);
+  }, [optionalInfoItems, optionalInfoQuestionAnswer]);
+
+  const canGoNext = isAllMandatoryCaptured() && isAllInfoAnswered();
+
   const isVideoRecorded = () => {
     const videoUri = getSideUpload('Video')?.localUri;
     const videoStatus = sideUploadStatus['Video'];
@@ -547,6 +548,10 @@ const ValuationPage = () => {
   const handleNextClick = () => {
     if (!isAllMandatoryCaptured()) {
       ToastAndroid.show("Please capture all mandatory images first", ToastAndroid.SHORT);
+      return;
+    }
+    if (!isAllInfoAnswered()) {
+      ToastAndroid.show("Please answer all Information Record questions", ToastAndroid.SHORT);
       return;
     }
 
@@ -655,7 +660,7 @@ const ValuationPage = () => {
                 {/* OPTIONAL INFO */}
                 {optionalInfoItems.length > 0 && (
                   <View style={styles.infoRecordContainer}>
-                    <RNText style={styles.infoRecordTitle}>Optional Information Record</RNText>
+                    <RNText style={styles.infoRecordTitle}>Information Record</RNText>
                     {optionalInfoItems.map((item, index) => {
                       const qKey = item.Questions || "";
                       return (
@@ -675,7 +680,7 @@ const ValuationPage = () => {
 
           {/* NEXT BUTTON */}
           <View style={[styles.nextBtnContainer]}>
-            <TouchableOpacity onPress={handleNextClick} style={[styles.nextBtn, isAllMandatoryCaptured() ? styles.nextBtnEnabled : styles.nextBtnDisabled]} activeOpacity={0.7}>
+            <TouchableOpacity onPress={handleNextClick} style={[styles.nextBtn, canGoNext ? styles.nextBtnEnabled : styles.nextBtnDisabled]} activeOpacity={0.7}>
               <RNText style={styles.nextBtnText}>Next</RNText>
             </TouchableOpacity>
           </View>

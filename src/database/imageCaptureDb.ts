@@ -183,6 +183,17 @@ export const resetStuckUploads = async (): Promise<number> => {
 // PENDING COUNT — Badge ke liye
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * 3 baar fail hui images ko phir se queue me daalo (app start pe).
+ * Warna wo hamesha 'failed' rehti thi aur lead ki vehicle details kabhi submit nahi hoti thi.
+ */
+export const resetFailedUploads = async (): Promise<void> => {
+  await run(
+    "UPDATE image_captures SET retry_count = 0 WHERE upload_status = 'failed' AND retry_count >= 3",
+    []
+  );
+};
+
 export const getPendingCount = async (): Promise<number> => {
   const rows = await select<{ count: number }>(
     `SELECT COUNT(*) as count FROM image_captures

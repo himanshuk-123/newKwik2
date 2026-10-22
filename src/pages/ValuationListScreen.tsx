@@ -28,6 +28,7 @@ interface LeadUploadStatus {
   totalCaptured: number;  // images/video actually captured
   uploadedImages: number; // successfully uploaded to server
   pendingImages: number;  // pending + failed
+  detailsStatus: 'none' | 'pending' | 'rejected'; // Vehicle Details form ka sync status
 }
 
 const ValuationListScreen = () => {
@@ -42,6 +43,13 @@ const ValuationListScreen = () => {
       const pendingByLead = await getPendingCountByLead();
       const pendingMap: Record<string, number> = {};
       for (const p of pendingByLead) pendingMap[p.lead_id] = p.count;
+
+      // Vehicle Details form — lead tabhi Valuation se aage jaati hai jab ye server pe submit ho
+      const detailRows = await select<{ lead_id: string; retry_count: number }>(
+        "SELECT lead_id, MAX(retry_count) AS retry_count FROM pending_vehicle_details WHERE status = 'pending' GROUP BY lead_id"
+      );
+      const detailsMap: Record<string, 'pending' | 'rejected'> = {};
+      for (const d of detailRows) detailsMap[d.lead_id] = d.retry_count >= 3 ? 'rejected' : 'pending';
 
       // JOIN with status_leads (not deleted 'leads' table)
       const rows = await select<{
@@ -92,6 +100,7 @@ const ValuationListScreen = () => {
           totalCaptured: row.total || 0,
           uploadedImages: row.uploaded || 0,
           pendingImages: pendingMap[row.lead_id] || 0,
+          detailsStatus: detailsMap[row.lead_id] ?? 'none',
         };
       });
 
@@ -130,6 +139,17 @@ const ValuationListScreen = () => {
       setSyncingLeadId(null);
     }
   }, [loadData, user?.token]);
+
+  // Images ho chuki hain par Vehicle Details atki hain → sirf details dobara bhejo
+  const retryDetails = useCallback(async (leadId: string) => {
+    setSyncingLeadId(leadId);
+    try {
+      await SyncManager.kick();
+      await loadData();
+    } finally {
+      setSyncingLeadId(null);
+    }
+  }, [loadData]);
 
   const renderLead = useCallback(({ item: lead }: { item: LeadUploadStatus }) => {
     const displayUploaded = Math.min(lead.uploadedImages, lead.totalCards);
@@ -173,15 +193,46 @@ const ValuationListScreen = () => {
               </>
             )}
           </TouchableOpacity>
+        ) : allDone && lead.detailsStatus !== 'none' ? (
+          // Photos/video upload ho gaye, par lead abhi submit nahi hui (Vehicle Details pending)
+          <View>
+            <View style={styles.allDoneRow}>
+              <MaterialCommunityIcons name="check-circle" size={18} color="#4caf50" />
+              <Text style={styles.allDoneText}>Photos & video uploaded</Text>
+            </View>
+            <Text style={[styles.detailsText, lead.detailsStatus === 'rejected' && styles.detailsTextError]}>
+              {lead.detailsStatus === 'rejected'
+                ? 'Vehicle details not accepted by server'
+                : 'Submitting vehicle details…'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.syncButton, syncingLeadId === lead.leadId && styles.syncButtonDisabled]}
+              onPress={() => retryDetails(lead.leadId)}
+              disabled={syncingLeadId === lead.leadId}
+            >
+              {syncingLeadId === lead.leadId ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <MaterialCommunityIcons name="send-clock" size={18} color="#fff" />
+                  <Text style={styles.syncButtonText}>Retry Submit</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
         ) : allDone ? (
-          <View style={styles.allDoneRow}>
-            <MaterialCommunityIcons name="check-circle" size={18} color="#4caf50" />
-            <Text style={styles.allDoneText}>All Uploaded</Text>
+          // Photos ho gaye par Vehicle Details form abhi bhara hi nahi gaya
+          <View>
+            <View style={styles.allDoneRow}>
+              <MaterialCommunityIcons name="check-circle" size={18} color="#4caf50" />
+              <Text style={styles.allDoneText}>Photos & video uploaded</Text>
+            </View>
+            <Text style={styles.detailsText}>Vehicle details form not submitted yet</Text>
           </View>
         ) : null}
       </View>
     );
-  }, [syncLead, syncingLeadId]);
+  }, [syncLead, retryDetails, syncingLeadId]);
 
   if (isLoading) {
     return <View style={styles.loader}><ActivityIndicator size="large" color={COLORS.primary} /></View>;
@@ -242,4 +293,6 @@ const styles = StyleSheet.create({
   syncButtonText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   allDoneRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4 },
   allDoneText: { fontSize: 14, fontWeight: '600', color: '#4caf50' },
+  detailsText: { fontSize: 13, fontWeight: '600', color: '#ff9800', textAlign: 'center', marginVertical: 6 },
+  detailsTextError: { color: '#dc2626' },
 });

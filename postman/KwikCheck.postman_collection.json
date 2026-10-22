@@ -1,0 +1,1534 @@
+{
+  "info": {
+    "name": "KwikCheck App APIs",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Every API the KwikCheck app calls, in app order.\n1) Collection > Variables: fill userName and password.\n2) Run '1. Auth > Login' - the token is saved automatically.\n3) Run anything else to see exactly what THIS user sees. Log in as another user to compare.\nRequests marked WRITES change real data on the server."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://inspection.kwikcheck.in/App/webservice"
+    },
+    {
+      "key": "apiVersion",
+      "value": "6"
+    },
+    {
+      "key": "userName",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "leadId",
+      "value": ""
+    },
+    {
+      "key": "companyId",
+      "value": ""
+    },
+    {
+      "key": "stateId",
+      "value": ""
+    },
+    {
+      "key": "cityId",
+      "value": ""
+    },
+    {
+      "key": "vehicleCategory",
+      "value": "2W"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/Login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "Login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"UserName\": \"{{userName}}\",\n  \"Pass\": \"{{password}}\",\n  \"IMEI\": \"unknown\",\n  \"Version\": \"6\",\n  \"IP\": \"\",\n  \"Location\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Saves TOKENID into {{token}} automatically. Response also has ExpireDate."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.ERROR === '0' && r.TOKENID) {",
+                  "  pm.collectionVariables.set('token', r.TOKENID);",
+                  "  pm.collectionVariables.set('userId', r.USERID);",
+                  "  console.log('Token saved for user', r.USERID, '- expires', r.ExpireDate);",
+                  "} else { console.warn('Login failed:', r.MESSAGE); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/RefreshToken",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "RefreshToken"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tokenid\": \"{{token}}\",\n  \"Version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Used by the token-expiry popup. Returns a new TOKENID and ExpireDate."
+          }
+        },
+        {
+          "name": "Change Password (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ChangePass",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ChangePass"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Password\": \"NEW_PASSWORD\",\n  \"oldPassword\": \"OLD_PASSWORD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Really changes the password."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Dashboard",
+      "item": [
+        {
+          "name": "App Dashboard (tiles)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/AppDashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "AppDashboard"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"6\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Name, Assignedlead, RoConfirmation, QC, QCHold, Pricing, CompletedLeads. Progress tile = RoConfirmation + QC + QCHold + Pricing."
+          }
+        },
+        {
+          "name": "Daybook (Completed Lead counters)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/AppLeadDaybook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "AppLeadDaybook"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Today / thismonth / lastmonth on the Completed Lead screen."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Create Lead dropdowns",
+      "item": [
+        {
+          "name": "Client Company list (Client Name dropdown)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ClientCompanyList",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ClientCompanyList"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"TypeName\": \"Lead\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Copy an id into {{companyId}}."
+          }
+        },
+        {
+          "name": "Vehicle types for a company",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CompanyVehicleList?companyId={{companyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CompanyVehicleList"
+              ],
+              "query": [
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Vehicle Type dropdown - depends on the selected client."
+          }
+        },
+        {
+          "name": "Yard list for a state",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/YardList",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "YardList"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StateId\": \"{{stateId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Yard dropdown (Repo cases)."
+          }
+        },
+        {
+          "name": "Area list for a city",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CityAreaList?CityId={{cityId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CityAreaList"
+              ],
+              "query": [
+                {
+                  "key": "CityId",
+                  "value": "{{cityId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Area dropdown + pincode."
+          }
+        }
+      ],
+      "description": "State and City dropdowns are NOT an API - they come from a list inside the app (src/constants/StateCityList.ts)."
+    },
+    {
+      "name": "4. Create Lead",
+      "item": [
+        {
+          "name": "Create Lead (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CreateLead",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CreateLead"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Id\": 0,\n  \"CompanyId\": \"{{companyId}}\",\n  \"RegNo\": \"MH12AB1234\",\n  \"ProspectNo\": \"LOAN123\",\n  \"CustomerName\": \"TEST CUSTOMER\",\n  \"CustomerMobileNo\": \"9999999999\",\n  \"Vehicle\": \"2W\",\n  \"StateId\": \"{{stateId}}\",\n  \"City\": \"{{cityId}}\",\n  \"Area\": \"\",\n  \"Pincode\": \"302001\",\n  \"ManufactureDate\": \"\",\n  \"ChassisNo\": \"\",\n  \"EngineNo\": \"\",\n  \"StatusId\": 1,\n  \"ClientCityId\": \"{{cityId}}\",\n  \"VehicleType\": 0,\n  \"vehicleCategoryId\": 0,\n  \"VehicleTypeValue\": \"2W\",\n  \"YardId\": 0,\n  \"AutoAssign\": 1,\n  \"ExecutiveName\": \"\",\n  \"ExecutiveMobile\": \"\",\n  \"ExecutiveReportEmailId\": \"\",\n  \"version\": \"2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Creates a REAL lead. Set VehicleType and vehicleCategoryId to an id from 'Vehicle types for a company'. Repo cases: City/Area empty, ChassisNo + YardId required."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Lead lists (LeadListStatuswise)",
+      "item": [
+        {
+          "name": "1 - SC Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 - RO Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3 - Assigned Leads (My Task)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4 - Reassigned Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5 - RO Confirmation (In Progress)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6 - QC Pending (In Progress + card)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7 - QC Hold (In Progress + card)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8 - Pricing / QC Completed (In Progress + card)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 8\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9 - Completed Leads (card)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 9\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Out of TAT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Duplicate Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 - Rejected Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadListStatuswise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadListStatuswise"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"StatusId\": 13\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "console.log('Error:', r.Error, '| MESSAGE:', r.MESSAGE, '| count:', (r.DataRecord || []).length);"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Same API, different StatusId. The Postman Console shows Error, MESSAGE and count. Copy a lead's Id into {{leadId}} for the next folders."
+    },
+    {
+      "name": "6. My Task actions",
+      "item": [
+        {
+          "name": "Confirm appointment date (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadAppointmentDate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadAppointmentDate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"LeadId\": \"{{leadId}}\",\n  \"AppointmentDate\": \"2026-10-20T10:30:00.000Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Valuation",
+      "item": [
+        {
+          "name": "App steps (photo checklist)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/AppStepList",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "AppStepList"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"6\",\n  \"LeadId\": \"{{leadId}}\",\n  \"StepName\": \"\",\n  \"DropDownName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dropdown: Fuel type",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DropDownListType",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DropDownListType"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"DropDownName\": \"FuelType\",\n  \"category\": \"{{vehicleCategory}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dropdown: Vehicle type mode",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DropDownListType",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DropDownListType"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"DropDownName\": \"VehicleTypeMode\",\n  \"category\": \"{{vehicleCategory}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dropdown: Colours",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DropDownListType",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DropDownListType"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"DropDownName\": \"ColorsType\",\n  \"category\": \"{{vehicleCategory}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Car Make / Model / Variant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CarMMV",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CarMMV"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"LeadId\": \"{{leadId}}\",\n  \"Year\": \"\",\n  \"Make\": \"\",\n  \"Model\": \"\",\n  \"Variant\": \"\",\n  \"ActionType\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cascading dropdown: Year, then Make, then Model, then Variant (ActionType as used by the Vehicle Details screen)."
+          }
+        },
+        {
+          "name": "Fetch RC details (Vahan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/LeadReportRcVahan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "LeadReportRcVahan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"LeadReportDataId\": 1,\n  \"LeadId\": \"{{leadId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upload image (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DocumentUploadOtherImage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DocumentUploadOtherImage"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "LeadId",
+                  "value": "{{leadId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "TokenID",
+                  "value": "{{token}}",
+                  "type": "text"
+                },
+                {
+                  "key": "Version",
+                  "value": "2",
+                  "type": "text"
+                },
+                {
+                  "key": "Latitude",
+                  "value": "0",
+                  "type": "text"
+                },
+                {
+                  "key": "Longitude",
+                  "value": "0",
+                  "type": "text"
+                },
+                {
+                  "key": "Timestamp",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "IMAGE_FIELD_NAME",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "description": "Rename IMAGE_FIELD_NAME to the step's app column (from AppStepList) and choose a file."
+          }
+        },
+        {
+          "name": "Upload video (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DocumentUploadVideo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DocumentUploadVideo"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "LeadId",
+                  "value": "{{leadId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "TokenID",
+                  "value": "{{token}}",
+                  "type": "text"
+                },
+                {
+                  "key": "Version",
+                  "value": "2",
+                  "type": "text"
+                },
+                {
+                  "key": "Timestamp",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "Video1",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "LeadReportDataCreateedit (submitting vehicle details/answers) is not included - its body is built from many screen fields. Copy it from the app log if needed."
+    },
+    {
+      "name": "8. Profile",
+      "item": [
+        {
+          "name": "Upload profile image (WRITES)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/DocumentUploadProfileImage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "DocumentUploadProfileImage"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"ProfileImage\": \"BASE64_IMAGE_STRING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
