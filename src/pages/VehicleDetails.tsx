@@ -236,7 +236,7 @@ const VehicleDetails = ({ route }: { route: any }) => {
     "11",
     "12",
   ];
-
+                  
   const currentYear = new Date().getFullYear();
   const yearOptions = Array.from({ length: 100 }, (_, index) =>
     String(currentYear - index)

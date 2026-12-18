@@ -8,9 +8,12 @@ import {
 } from '@react-navigation/drawer';
 import { useAppStore } from '../store/AppStore';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const CustomDrawerContent = (props: DrawerContentComponentProps) => {
 const {logoutUser} = useAppStore();
+  // Android 15+/16 edge-to-edge: Logout ko phone ke navigation bar ke upar rakho
+  const insets = useSafeAreaInsets();
   const handleLogout = async () => {
     Alert.alert(
       "Logout",
@@ -36,7 +39,7 @@ const {logoutUser} = useAppStore();
       <DrawerContentScrollView {...props}>
         <DrawerItemList {...props} />
       </DrawerContentScrollView>
-      <View style={styles.bottomDrawerSection}>
+      <View style={[styles.bottomDrawerSection, { paddingBottom: 10 + insets.bottom }]}>
         <DrawerItem
           label="Logout"
           onPress={handleLogout}
