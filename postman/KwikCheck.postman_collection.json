@@ -48,6 +48,18 @@
     {
       "key": "vehicleCategory",
       "value": "2W"
+    },
+    {
+      "key": "mmvYear",
+      "value": "2020"
+    },
+    {
+      "key": "mmvMake",
+      "value": ""
+    },
+    {
+      "key": "mmvModel",
+      "value": ""
     }
   ],
   "item": [
@@ -1287,7 +1299,7 @@
           }
         },
         {
-          "name": "Car Make / Model / Variant",
+          "name": "MMV 1 - Makes for a year",
           "request": {
             "method": "POST",
             "header": [
@@ -1315,15 +1327,132 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"Version\": \"2\",\n  \"LeadId\": \"{{leadId}}\",\n  \"Year\": \"\",\n  \"Make\": \"\",\n  \"Model\": \"\",\n  \"Variant\": \"\",\n  \"ActionType\": \"\"\n}",
+              "raw": "{\n  \"Version\": \"2\",\n  \"LeadId\": \"{{leadId}}\",\n  \"Year\": \"{{mmvYear}}\",\n  \"Make\": \"\",\n  \"Model\": \"\",\n  \"Variant\": \"\",\n  \"ActionType\": \"YEAR\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Cascading dropdown: Year, then Make, then Model, then Variant (ActionType as used by the Vehicle Details screen)."
-          }
+            "description": "Make dropdown. Copy one name into {{mmvMake}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "const rows = r.DataRecord || r.DataList || [];",
+                  "console.log('LeadId', pm.collectionVariables.get('leadId'), '| ERROR:', r.ERROR, '|', rows.length, 'items:', rows.map(x => x.name).join(', '));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MMV 2 - Models for a make",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CarMMV",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CarMMV"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"LeadId\": \"{{leadId}}\",\n  \"Year\": \"{{mmvYear}}\",\n  \"Make\": \"{{mmvMake}}\",\n  \"Model\": \"\",\n  \"Variant\": \"\",\n  \"ActionType\": \"Make\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Model dropdown. Copy one name into {{mmvModel}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "const rows = r.DataRecord || r.DataList || [];",
+                  "console.log('LeadId', pm.collectionVariables.get('leadId'), '| ERROR:', r.ERROR, '|', rows.length, 'items:', rows.map(x => x.name).join(', '));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MMV 3 - Variants for a model",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "TokenID",
+                "value": "{{token}}"
+              },
+              {
+                "key": "version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/CarMMV",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "CarMMV"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"Version\": \"2\",\n  \"LeadId\": \"{{leadId}}\",\n  \"Year\": \"{{mmvYear}}\",\n  \"Make\": \"{{mmvMake}}\",\n  \"Model\": \"{{mmvModel}}\",\n  \"Variant\": \"\",\n  \"ActionType\": \"Model\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Variant dropdown."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "const rows = r.DataRecord || r.DataList || [];",
+                  "console.log('LeadId', pm.collectionVariables.get('leadId'), '| ERROR:', r.ERROR, '|', rows.length, 'items:', rows.map(x => x.name).join(', '));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Fetch RC details (Vahan)",
