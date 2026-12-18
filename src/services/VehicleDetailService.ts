@@ -12,6 +12,7 @@ import { run, select } from '../database/db';
 import { apiCall } from './ApiClient';
 import NetInfo from '@react-native-community/netinfo';
 import { getPendingCountByLead, deleteUploadedImagesForLead } from '../database/imageCaptureDb';
+import { isOfflineLeadId, releaseCreatedLead, resolveLeadId } from '../database/createdLeads.db';
 
 // VehicleDetails endpoints expect Version "2" (original .jsx contract)
 const VD_API_VERSION = '2';
@@ -387,6 +388,8 @@ export const submitVehicleDetails = async (
   leadId?: string,
   optionalInfo?: Record<string, any>,
 ): Promise<{ success: boolean; offline: boolean; message: string }> => {
+  const queueLeadId = await resolveLeadId(leadId || String(payload.LeadId || ''));
+
   // Always save to pending queue — sync tabhi hoga jab lead ki saari images upload ho jayein
   const queuePayload = JSON.stringify({
     main: payload,
@@ -395,9 +398,10 @@ export const submitVehicleDetails = async (
 
   await run(
     "INSERT INTO pending_vehicle_details (payload, lead_id, status, retry_count) VALUES (?, ?, 'pending', 0)",
-    [queuePayload, leadId || String(payload.LeadId || '')]
+    [queuePayload, queueLeadId]
   );
-  console.log(`[VDS] Saved to pending_vehicle_details (lead: ${leadId || payload.LeadId})`);
+  await releaseCreatedLead(queueLeadId); // kaam submit ho gaya — ab My Tasks me rakhne ki zaroorat nahi
+  console.log(`[VDS] Saved to pending_vehicle_details (lead: ${queueLeadId})`);
   return { success: true, offline: true, message: 'Data saved — will sync after images upload.' };
 };
 
@@ -431,6 +435,11 @@ export const syncPendingVehicleDetails = async (token: string): Promise<{ synced
   for (const item of pending) {
     // ── Check: lead ki saari images upload ho chuki hain? ──
     const leadId = item.lead_id || '';
+    if (isOfflineLeadId(leadId)) {
+      console.log(`[VDS] ⏳ Skipping lead ${leadId} — waiting for server LeadId`);
+      skipped++;
+      continue;
+    }
     if (leadId) {
       const pendingImages = pendingImagesMap[leadId] || 0;
       if (pendingImages > 0) {

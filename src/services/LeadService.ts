@@ -5,22 +5,78 @@
  */
 
 import { run, select, runBatch } from '../database/db';
-import type { LeadListStatuswiseResponse, LeadRecord } from './types';
+import type { CreateLeadResponse, LeadListStatuswiseResponse, LeadRecord } from './types';
 import { apiCall, APP_VERSION } from './ApiClient';
 import { LEAD_STATUS_ID_MAP, type LeadStatusType } from '../constants/LeadStats';
 import { incrementOfflineAssignedLeadCount } from './DashboardService';
 import { submitCreateLeadApi } from './CreateLead';
+import {
+  isOfflineLeadId,
+  markLeadCreated,
+  replaceOfflineLeadId,
+  resolveLeadId,
+} from '../database/createdLeads.db';
 
 // ─── API CALL ────────────────────────────────────────────────────────────────
 
-export const fetchLeadListStatuswiseApi = (
+// Server ab list ko pages me bhejta hai (PageNumber/PageSize na bhejo toh sirf 10 rows).
+// Isliye saare pages laao aur ek list bana ke return karo — callers ke liye response same shape.
+const LEAD_PAGE_SIZE = 100;
+const MAX_LEAD_PAGES = 50; // safety: 5000 leads tak, infinite loop se bachne ke liye
+
+export const fetchLeadListStatuswiseApi = async (
   token: string,
   params: { StatusId?: number } = {}
-): Promise<LeadListStatuswiseResponse> =>
-  apiCall<LeadListStatuswiseResponse>('LeadListStatuswise', token, {
-    Version: APP_VERSION,
-    StatusId: params.StatusId ?? 0,
-  });
+): Promise<LeadListStatuswiseResponse> => {
+  const statusId = params.StatusId ?? 0;
+  const allRows: LeadRecord[] = [];
+  const seenIds = new Set<string>();
+  let firstResponse: LeadListStatuswiseResponse | null = null;
+  let pagesWithoutNewRows = 0;
+
+  for (let page = 0; page < MAX_LEAD_PAGES; page++) {
+    const res = await apiCall<LeadListStatuswiseResponse>('LeadListStatuswise', token, {
+      Version: APP_VERSION,
+      StatusId: statusId,
+      PageNumber: page,
+      PageSize: LEAD_PAGE_SIZE,
+    });
+    if (!firstResponse) firstResponse = res;
+
+    const rows = res?.DataRecord ?? [];
+    if (!rows.length) break;
+
+    let added = 0;
+    for (const row of rows) {
+      const key = String(row.Id);
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        allRows.push(row);
+        added++;
+      }
+    }
+
+    // PageNumber 0-based hai ya 1-based pata nahi — page 0 aur 1 same aaye toh ek baar aage try karo
+    pagesWithoutNewRows = added === 0 ? pagesWithoutNewRows + 1 : 0;
+    const total = Number(res.TotalCount) || 0;
+    if (
+      rows.length < LEAD_PAGE_SIZE ||
+      (total > 0 && allRows.length >= total) ||
+      pagesWithoutNewRows >= 2
+    ) {
+      break;
+    }
+  }
+
+  if (!firstResponse) {
+    throw new Error('LeadListStatuswise: no response');
+  }
+  if (firstResponse.DataRecord?.length) {
+    console.log(`[LEAD] StatusId ${statusId}: fetched ${allRows.length} of TotalCount ${firstResponse.TotalCount}`);
+    return { ...firstResponse, DataRecord: allRows };
+  }
+  return firstResponse;
+};
 
 // ─── HELPER: LeadRecord[] to DB rows ─────────────────────────────────────────
 
@@ -107,6 +163,17 @@ const STATUS_LEADS_INSERT_SQL = `INSERT OR REPLACE INTO status_leads (
 
 // ─── FETCH + SAVE BY STATUS TYPE (Generic) ───────────────────────────────────
 
+// Ye statuses ka matlab abhi kaam baaki hai — inme dikhne par bhi app se bani lead My Tasks me rahegi
+const NOT_STARTED_STATUSES: LeadStatusType[] = ['SCLeads', 'ROLeads', 'OutofTatLeads'];
+
+// Status ki purani server rows hatao. Bachao: OFFLINE_ leads, aur app se bani leads jo server ne abhi list me nahi bheji
+const clearCachedLeads = (statusType: LeadStatusType) =>
+  run(
+    `DELETE FROM status_leads WHERE status_type = ? AND id NOT LIKE 'OFFLINE_%'
+     AND NOT (status_type = 'AssignedLeads' AND id IN (SELECT lead_id FROM created_leads WHERE released = 0))`,
+    [statusType]
+  );
+
 export const fetchAndSaveLeadsByStatus = async (
   token: string,
   statusType: LeadStatusType
@@ -124,7 +191,7 @@ console.log(`Response of ${statusType}: `,res);
       console.warn(`[LEAD] ${statusType}: auth error, keeping cache:`, res.Error, res.MESSAGE);
       return 0;
     }
-    await run("DELETE FROM status_leads WHERE status_type = ? AND id NOT LIKE 'OFFLINE_%'", [statusType]);
+    await clearCachedLeads(statusType);
     console.log(`[LEAD] ${statusType}: server list empty, cache cleared (${res.Error} ${res.MESSAGE})`);
     return 0;
   }
@@ -135,12 +202,20 @@ console.log(`Response of ${statusType}: `,res);
   }
 
   // Pehle iss statusType ka purana data delete karo (preserve offline created leads)
-  await run("DELETE FROM status_leads WHERE status_type = ? AND id NOT LIKE 'OFFLINE_%'", [statusType]);
+  await clearCachedLeads(statusType);
 
   await runBatch(
     STATUS_LEADS_INSERT_SQL,
     res.DataRecord.map(l => mapLeadToRow(statusType, l))
   );
+
+  if (!NOT_STARTED_STATUSES.includes(statusType)) {
+    // Server ne lead bhej di — ab server ki list hi final hai
+    await runBatch(
+      'UPDATE created_leads SET released = 1 WHERE lead_id = ?',
+      res.DataRecord.map(l => [String(l.Id)])
+    );
+  }
 
   console.log(`[LEAD] ${statusType}: saved ${res.DataRecord.length}`);
   await reconcileOfflineLeads();
@@ -176,9 +251,29 @@ export interface SaveOfflineLeadParams {
   vehicleTypeName?: string;
 }
 
-export const saveOfflineCreatedLead = async (params: SaveOfflineLeadParams): Promise<string> => {
+/** "Registration 4WRL46150 Successfull" → "4WRL46150" (na mile toh LeadId hi) */
+const getRequestId = (message: string | undefined, serverId: string): string => {
+  const match = message?.match(/Registration\s+(\S+)/i)?.[1];
+  return match?.endsWith(serverId) ? match : serverId;
+};
+
+/** Server response se valid LeadId — nahi mila toh null */
+const getServerLeadId = (res: CreateLeadResponse): string | null => {
+  const id = String(res.LeadId ?? '');
+  return res.ERROR === '0' && /^[1-9]\d*$/.test(id) ? id : null;
+};
+
+/**
+ * Nayi lead ko My Tasks me dikhao.
+ * serverResponse diya (online bani) → asli LeadId; warna OFFLINE_ placeholder, jo sync pe badlega.
+ */
+export const saveCreatedLead = async (
+  params: SaveOfflineLeadParams,
+  serverResponse?: CreateLeadResponse
+): Promise<string> => {
   const { payload, companyName, stateName, cityName, areaName, yardName, vehicleTypeName } = params;
-  const offlineId = `OFFLINE_${Date.now()}`;
+  const serverId = serverResponse ? getServerLeadId(serverResponse) : null;
+  const leadId = serverId ?? `OFFLINE_${Date.now()}`;
   const regNoUpper = (payload.RegNo || '').toUpperCase();
   const prospectUpper = (payload.ProspectNo || '').toUpperCase();
   const custUpper = (payload.CustomerName || '').toUpperCase();
@@ -186,9 +281,9 @@ export const saveOfflineCreatedLead = async (params: SaveOfflineLeadParams): Pro
 
   const row = [
     'AssignedLeads',                      // 1. status_type
-    offlineId,                             // 2. id
-    regNoUpper || offlineId,              // 3. lead_uid
-    offlineId,                             // 4. lead_id
+    leadId,                                // 2. id
+    serverId ? getRequestId(serverResponse?.MESSAGE, serverId) : regNoUpper || leadId, // 3. lead_uid
+    leadId,                                // 4. lead_id
     regNoUpper,                            // 5. reg_no
     prospectUpper,                         // 6. prospect_no
     custUpper,                             // 7. customer_name
@@ -219,10 +314,11 @@ export const saveOfflineCreatedLead = async (params: SaveOfflineLeadParams): Pro
     '', '', '', '', '', '', ''             // 40-46: remarks, dates
   ];
 
+  if (serverId) await markLeadCreated(serverId);
   await run(STATUS_LEADS_INSERT_SQL, row);
-  await incrementOfflineAssignedLeadCount();
-  console.log(`[LEAD] 💾 Saved offline created lead locally to status_leads: ${offlineId} (${regNoUpper})`);
-  return offlineId;
+  if (!serverId) await incrementOfflineAssignedLeadCount();
+  console.log(`[LEAD] 💾 Saved created lead locally to status_leads: ${leadId} (${regNoUpper})`);
+  return leadId;
 };
 
 // ─── HELPER: NORMALIZE REG NO FOR ROBUST MATCHING ────────────────────────────
@@ -259,80 +355,67 @@ export const reconcileOfflineLeads = async (): Promise<void> => {
 
     console.log(`[RECONCILE] 🔍 Found ${allOfflineIds.length} offline lead ID(s) to reconcile:`, allOfflineIds);
 
-    // 2. Fetch all real server leads (non-offline) from status_leads
-    const serverLeads = await select<{ id: string; reg_no: string }>(
-      "SELECT id, reg_no FROM status_leads WHERE id NOT LIKE 'OFFLINE_%' AND reg_no IS NOT NULL AND reg_no != ''"
+    // 2. Jo leads abhi server pe bani hi nahi, unhe match mat karo —
+    //    warna usi gaadi ki koi purani lead mil jayegi aur photos galat lead pe chali jayengi
+    const pendingRows = await select<{ payload: string; offline_id: string | null }>(
+      'SELECT payload, offline_id FROM pending_leads'
     );
-
-    // 3. Fetch pending_leads payloads for fallback reg_no lookup
-    const pendingLeadsRows = await select<{ payload: string }>(
-      "SELECT payload FROM pending_leads"
-    );
-    const pendingRegNos: Record<string, string> = {};
-    for (const p of pendingLeadsRows) {
+    const notCreatedIds = new Set(pendingRows.map(p => p.offline_id).filter(Boolean));
+    const notCreatedRegNos = new Set<string>();
+    for (const p of pendingRows) {
+      if (p.offline_id) continue;
       try {
-        const parsed = JSON.parse(p.payload);
-        if (parsed?.RegNo) {
-          const clean = normalizeRegNo(parsed.RegNo);
-          if (clean) pendingRegNos[clean] = parsed.RegNo;
-        }
+        notCreatedRegNos.add(normalizeRegNo(JSON.parse(p.payload)?.RegNo));
       } catch {}
     }
 
+    // 3. Sirf wahi server leads jin par kaam shuru nahi hua (completed/QC wali purani leads nahi), newest pehle
+    const serverLeads = await select<{ id: string; reg_no: string; lead_uid: string }>(
+      `SELECT id, reg_no, lead_uid FROM status_leads
+       WHERE status_type IN ('AssignedLeads', 'ReassignedLeads', 'SCLeads', 'ROLeads')
+         AND id NOT LIKE 'OFFLINE_%' AND reg_no IS NOT NULL AND reg_no != ''
+       ORDER BY CAST(id AS INTEGER) DESC`
+    );
+
     // 4. Reconcile each offline ID
     for (const offId of allOfflineIds) {
-      // Find reg_no for this offId from status_leads
+      // Asli id pehle se pata hai (swap ke beech me save hui photo)
+      const knownId = await resolveLeadId(offId);
+      if (!isOfflineLeadId(knownId)) {
+        await replaceOfflineLeadId(offId, knownId, knownId);
+        continue;
+      }
+
+      if (notCreatedIds.has(offId)) continue;
+
       const statusMatch = await select<{ reg_no: string }>(
         "SELECT reg_no FROM status_leads WHERE id = ? LIMIT 1",
         [offId]
       );
-      let rawRegNo = statusMatch[0]?.reg_no || '';
-      let cleanRegNo = normalizeRegNo(rawRegNo);
+      const cleanRegNo = normalizeRegNo(statusMatch[0]?.reg_no);
+      if (!cleanRegNo || notCreatedRegNos.has(cleanRegNo)) continue;
 
-      // Match against serverLeads by normalized reg_no
-      let serverMatch = serverLeads.find(
-        s => normalizeRegNo(s.reg_no) === cleanRegNo && cleanRegNo.length > 0
-      );
-
-      // Fallback: check pending_leads payload map if cleanRegNo was empty
-      if (!serverMatch) {
-        for (const s of serverLeads) {
-          const sClean = normalizeRegNo(s.reg_no);
-          if (sClean && pendingRegNos[sClean]) {
-            serverMatch = s;
-            break;
-          }
-        }
-      }
-
+      const serverMatch = serverLeads.find(s => normalizeRegNo(s.reg_no) === cleanRegNo);
       if (serverMatch) {
-        const realServerId = serverMatch.id;
-        console.log(`[RECONCILE] 🔄 Reconciling offline lead ${offId} -> Real Server ID ${realServerId} (RegNo: ${serverMatch.reg_no})`);
-        
-        await run("UPDATE image_captures SET lead_id = ? WHERE lead_id = ?", [realServerId, offId]);
-        await run("UPDATE pending_vehicle_details SET lead_id = ? WHERE lead_id = ?", [realServerId, offId]);
-
-        // Replace stale offId inside JSON payload string in pending_vehicle_details
-        const vdRows = await select<{ id: number; payload: string }>(
-          "SELECT id, payload FROM pending_vehicle_details WHERE lead_id = ?",
-          [realServerId]
-        );
-        for (const vRow of vdRows) {
-          if (vRow.payload && vRow.payload.includes(offId)) {
-            const updatedPayload = vRow.payload.replace(new RegExp(offId, 'g'), realServerId);
-            await run("UPDATE pending_vehicle_details SET payload = ? WHERE id = ?", [updatedPayload, vRow.id]);
-            console.log(`[RECONCILE] ✏️ Updated JSON payload for pending_vehicle_details #${vRow.id}`);
-          }
-        }
-
-        await run("DELETE FROM status_leads WHERE id = ?", [offId]);
+        console.log(`[RECONCILE] 🔄 ${offId} -> ${serverMatch.id} (RegNo: ${serverMatch.reg_no})`);
+        await replaceOfflineLeadId(offId, serverMatch.id, serverMatch.lead_uid || serverMatch.id);
       } else {
-        console.warn(`[RECONCILE] ⚠️ Could not find server match for offline lead ${offId} (RegNo: ${rawRegNo || cleanRegNo})`);
+        console.warn(`[RECONCILE] ⚠️ No server match for ${offId} (RegNo: ${cleanRegNo})`);
       }
     }
   } catch (e) {
     console.error('[RECONCILE] reconcileOfflineLeads failed:', e);
   }
+};
+
+/** Purani pending leads me offline_id save nahi hota tha — unke liye reg no se dhoondo */
+const findOfflineIdByRegNo = async (regNo?: string): Promise<string | null> => {
+  const clean = normalizeRegNo(regNo);
+  if (!clean) return null;
+  const rows = await select<{ id: string; reg_no: string }>(
+    "SELECT id, reg_no FROM status_leads WHERE id LIKE 'OFFLINE_%' ORDER BY id DESC"
+  );
+  return rows.find(r => normalizeRegNo(r.reg_no) === clean)?.id ?? null;
 };
 
 // ─── SYNC PENDING OFFLINE CREATED LEADS TO SERVER ────────────────────────────
@@ -342,7 +425,7 @@ export const syncPendingLeads = async (token: string): Promise<{ synced: number;
   let failed = 0;
 
   try {
-    const pendingLeads = await select<{ id: number; payload: string; retry_count: number }>(
+    const pendingLeads = await select<{ id: number; payload: string; retry_count: number; offline_id: string | null }>(
       "SELECT * FROM pending_leads WHERE status = 'pending' AND retry_count < 9 ORDER BY created_at ASC"
     );
 
@@ -363,18 +446,21 @@ export const syncPendingLeads = async (token: string): Promise<{ synced: number;
           res.MESSAGE?.toLowerCase().includes('already') ||
           res.MESSAGE?.toLowerCase().includes('exist');
 
-        // Extract direct server lead ID if returned in API response
-        const serverIdFromResponse =
-          (res as any).DataRecord?.[0]?.id ||
-          (res as any).DataRecord?.[0]?.LeadId ||
-          (res as any).LeadId ||
-          (res as any).Id ||
-          (res as any).id;
+        const serverId = getServerLeadId(res);
 
         if (isSuccess) {
           await run("UPDATE pending_leads SET status = 'synced', last_tried_at = CURRENT_TIMESTAMP WHERE id = ?", [item.id]);
           synced++;
-          console.log(`[LEAD] ✅ Synced offline lead #${item.id} (${payload.RegNo})`, serverIdFromResponse ? `-> Server ID ${serverIdFromResponse}` : '');
+          console.log(`[LEAD] ✅ Synced offline lead #${item.id} (${payload.RegNo})`, serverId ? `-> Server ID ${serverId}` : '');
+
+          if (serverId) {
+            const offlineId = item.offline_id ?? (await findOfflineIdByRegNo(payload.RegNo));
+            if (offlineId) {
+              // 'synced' mark ho chuka hai — yahan error aaye toh lead dobara create nahi honi chahiye
+              await replaceOfflineLeadId(offlineId, serverId, getRequestId(res.MESSAGE, serverId))
+                .catch(e => console.error(`[LEAD] ID swap failed ${offlineId} -> ${serverId}:`, e));
+            }
+          }
         } else {
           await run("UPDATE pending_leads SET retry_count = retry_count + 1, last_tried_at = CURRENT_TIMESTAMP, last_error = ? WHERE id = ?", [res.MESSAGE ?? 'Server error', item.id]);
           failed++;

@@ -278,6 +278,7 @@ export interface CreateLeadPayload {
 
 export interface CreateLeadResponse {
   ERROR: string;
+  LeadId?: number | string;
   MESSAGE: string;
 }
 

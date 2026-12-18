@@ -1,6 +1,7 @@
 import RNFS from 'react-native-fs';
 import axios from 'axios';
 import { getPendingImages, getPendingImagesForLead, markUploading, markUploaded, markFailed, getPendingAnswers, markAnswerSubmitted, CapturedImage } from '../database/imageCaptureDb';
+import { isOfflineLeadId } from '../database/createdLeads.db';
 import { apiCall } from './ApiClient';
 
 // Format timestamp for server: `YYYY-MM-DD HH:mm:ss` (MySQL / common backend DATETIME)
@@ -226,6 +227,7 @@ const submitAnswerForImage = async (token: string, image: CapturedImage): Promis
     const res = await apiCall<{ ERROR: string; MESSAGE: string }>('LeadReportDataCreateedit', token, {
       Version: '2',
       ...payload,
+      LeadId: image.lead_id, // payload me purana OFFLINE_ id ho sakta hai
     });
     if (res.ERROR === '0') {
       await markAnswerSubmitted(image.id);
@@ -355,6 +357,10 @@ export const uploadSingleImage = async (
   token: string,
   image: CapturedImage
 ): Promise<boolean> => {
+  if (isOfflineLeadId(image.lead_id)) {
+    console.log(`[Upload] ⏳ ${image.side}: waiting for server LeadId (${image.lead_id})`);
+    return false;
+  }
   const isVideo = image.media_type === 'video';
   const fieldName = isVideo
     ? 'Video1'

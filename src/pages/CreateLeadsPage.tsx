@@ -21,7 +21,7 @@ import {  CreateLeadPayload } from '../services/ApiClient';
 import { fetchAreasForCity } from '../services/syncService';
 import { useAppStore } from '../store/AppStore';
 import { submitCreateLeadApi } from '../services/CreateLead';
-import { saveOfflineCreatedLead } from '../services/LeadService';
+import { saveCreatedLead } from '../services/LeadService';
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
 // ─────────────────────────────────────────────────────────────────────────────
@@ -458,22 +458,29 @@ const CreateLeads = () => {
       version: '2',
     };
 
+    const leadDetails = {
+      payload,
+      companyName: formData.company_name,
+      stateName: formData.state_name,
+      cityName: formData.city_name,
+      areaName: formData.area_name,
+      yardName: formData.yard_name,
+      vehicleTypeName: formData.vehicle_type_name,
+    };
+
+    // My Tasks + pending_leads (baad me server pe bhejne ke liye) — dono OFFLINE_ id se jude
+    const saveLeadOffline = async () => {
+      const offlineId = await saveCreatedLead(leadDetails);
+      await run(
+        "INSERT INTO pending_leads (payload, offline_id, status, retry_count) VALUES (?, ?, 'pending', 0)",
+        [JSON.stringify(payload), offlineId]
+      );
+    };
+
     try {
       if (!isOnlineNow) {
         // ── OFFLINE → pending_leads AND local status_leads mein save karo ──
-        await run(
-          "INSERT INTO pending_leads (payload, status, retry_count) VALUES (?, 'pending', 0)",
-          [JSON.stringify(payload)]
-        );
-        await saveOfflineCreatedLead({
-          payload,
-          companyName: formData.company_name,
-          stateName: formData.state_name,
-          cityName: formData.city_name,
-          areaName: formData.area_name,
-          yardName: formData.yard_name,
-          vehicleTypeName: formData.vehicle_type_name,
-        });
+        await saveLeadOffline();
         ToastAndroid.show('Offline lead created & added to My Tasks.', ToastAndroid.LONG);
         setFormData({ ...INITIAL_FORM });
         navigation.goBack();
@@ -489,15 +496,10 @@ const CreateLeads = () => {
       const res = await submitCreateLeadApi(user.token, payload);
 
       if (res.ERROR === '0') {
-        await saveOfflineCreatedLead({
-          payload,
-          companyName: formData.company_name,
-          stateName: formData.state_name,
-          cityName: formData.city_name,
-          areaName: formData.area_name,
-          yardName: formData.yard_name,
-          vehicleTypeName: formData.vehicle_type_name,
-        });
+        // Lead server pe ban chuki hai — local save fail ho toh bhi offline queue me mat daalo (duplicate banegi)
+        await saveCreatedLead(leadDetails, res).catch(e =>
+          console.error('[CreateLeads] Local save failed:', e)
+        );
         ToastAndroid.show(res.MESSAGE || 'Lead created!', ToastAndroid.LONG);
         setFormData({ ...INITIAL_FORM });
         console.log('[CreateLeads] Lead created online:', res);
@@ -511,19 +513,7 @@ const CreateLeads = () => {
     } catch (e: any) {
       // Network timeout / fetch fail → offline save
       console.error('[CreateLeads] Submit error:', e);
-      await run(
-        "INSERT INTO pending_leads (payload, status, retry_count) VALUES (?, 'pending', 0)",
-        [JSON.stringify(payload)]
-      );
-      await saveOfflineCreatedLead({
-        payload,
-        companyName: formData.company_name,
-        stateName: formData.state_name,
-        cityName: formData.city_name,
-        areaName: formData.area_name,
-        yardName: formData.yard_name,
-        vehicleTypeName: formData.vehicle_type_name,
-      });
+      await saveLeadOffline();
       ToastAndroid.show('Network error. Lead saved locally & added to My Tasks.', ToastAndroid.LONG);
       setFormData({ ...INITIAL_FORM });
       navigation.goBack();

@@ -13,6 +13,7 @@
  */
 
 import { run, select } from './db';
+import { resolveLeadId } from './createdLeads.db';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
@@ -71,7 +72,9 @@ export const saveImageCapture = async (params: {
   longitude?: string | null;
   capturedAt?: string | null;   // ISO timestamp — exact capture moment
 }): Promise<void> => {
-  const { leadId, side, appColumn, localPath, mediaType = 'image', latitude = null, longitude = null, capturedAt = null } = params;
+  const { side, appColumn, localPath, mediaType = 'image', latitude = null, longitude = null, capturedAt = null } = params;
+  // Screen khuli rehte hue lead ko server id mil gaya ho toh asli id pe save karo
+  const leadId = await resolveLeadId(params.leadId);
 
   await run(
     `INSERT OR REPLACE INTO image_captures
@@ -92,7 +95,7 @@ export const getCapturedImagesForLead = async (
 ): Promise<CapturedImage[]> => {
   return select<CapturedImage>(
     'SELECT * FROM image_captures WHERE lead_id = ? ORDER BY created_at ASC',
-    [leadId]
+    [await resolveLeadId(leadId)]
   );
 };
 
@@ -237,6 +240,7 @@ export const getPendingImagesForLead = async (
   return select<CapturedImage>(
     `SELECT * FROM image_captures
      WHERE lead_id = ? AND upload_status IN ('pending', 'failed')
+     AND lead_id NOT LIKE 'OFFLINE_%'
      ORDER BY created_at ASC`,
     [leadId]
   );
@@ -261,7 +265,7 @@ export const saveQuestionnaireAnswer = async (
     `UPDATE image_captures
      SET answer_data = ?, answer_status = 'pending'
      WHERE lead_id = ? AND side = ?`,
-    [json, leadId, side]
+    [json, await resolveLeadId(leadId), side]
   );
   console.log(`[ImageDB] 💾 Saved questionnaire answer for ${side} (lead: ${leadId})`);
 };
@@ -273,6 +277,7 @@ export const getPendingAnswers = async (): Promise<CapturedImage[]> => {
   return select<CapturedImage>(
     `SELECT * FROM image_captures
      WHERE answer_data IS NOT NULL AND answer_status = 'pending' AND upload_status = 'uploaded'
+     AND lead_id NOT LIKE 'OFFLINE_%'
      ORDER BY created_at ASC`
   );
 };

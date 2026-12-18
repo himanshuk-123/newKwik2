@@ -14,6 +14,7 @@ import { COLORS } from '../constants/Colors';
 import { select } from '../database/db';
 import { getPendingCountByLead } from '../database/imageCaptureDb';
 import { uploadPendingImagesForLead } from '../services/Imageuploadservice';
+import { isOfflineLeadId } from '../database/createdLeads.db';
 import { getAppSteps } from '../services/AppStepService';
 import { useAppStore } from '../store/AppStore';
 import { SyncManager } from '../services/Syncmanager';
@@ -119,6 +120,12 @@ const ValuationListScreen = () => {
 
   const syncLead = useCallback(async (leadId: string) => {
     if (!user?.token) { ToastAndroid.show('No auth token', ToastAndroid.SHORT); return; }
+    if (isOfflineLeadId(leadId)) {
+      // Lead abhi server pe nahi bani — pehle lead sync hogi, phir photos apne aap jayengi
+      ToastAndroid.show('Waiting for lead ID from server. Photos will upload after that.', ToastAndroid.LONG);
+      SyncManager.kick();
+      return;
+    }
     setSyncingLeadId(leadId);
     try {
       const pendingImages = await select<any>(

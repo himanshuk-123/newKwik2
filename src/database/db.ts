@@ -152,6 +152,16 @@ const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 38, sql: `CREATE INDEX IF NOT EXISTS idx_image_captures_lead_status ON image_captures (lead_id, upload_status)` },
   // v39 — Token expiry date (Login / RefreshToken API ka ExpireDate)
   { version: 39, sql: `ALTER TABLE users ADD COLUMN token_expire_date TEXT DEFAULT NULL` },
+  // v40-41 — App se bani leads: OFFLINE_ placeholder ↔ asli server LeadId
+  { version: 40, sql: `
+    CREATE TABLE IF NOT EXISTS created_leads (
+      lead_id TEXT PRIMARY KEY,
+      offline_id TEXT,
+      released INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  ` },
+  { version: 41, sql: `ALTER TABLE pending_leads ADD COLUMN offline_id TEXT DEFAULT NULL` },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
