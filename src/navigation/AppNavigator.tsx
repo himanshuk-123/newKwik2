@@ -10,7 +10,6 @@ import ValuationPage from "../pages/ValuationPage";
 import ValuationListScreen from "../pages/ValuationListScreen";
 import CameraScreen from "../components/CameraScreen";
 import VideoRecorderScreen from '../components/VideoRecorderScreen';
-import VehicleDetails from '../pages/VehicleDetails';
 import LeadsInProgress from '../pages/LeadsInProgress';
 import CompletedLeads from '../pages/CompletedLeads';
 import QCCompletedLeads from '../pages/QcCompletedLeads';
@@ -74,11 +73,6 @@ const AppNavigator = () => {
       options={{ title: 'Valuations' }}
     />
     <Stack.Screen name="Valuate" component={ValuationPage} />
-    <Stack.Screen
-      name="VehicleDetails"
-      component={VehicleDetails}
-      options={{ title: 'Vehicle Details', headerShown: true }}
-    />
     <Stack.Screen
       name="Camera"
       component={CameraScreen}

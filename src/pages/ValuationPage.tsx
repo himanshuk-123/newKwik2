@@ -9,6 +9,9 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, useFocusEffect } from "@react-navigation/native";
@@ -26,6 +29,9 @@ import useQuestions from "../services/useQuestions";
 import { resolveAppColumn } from "../constants/DocumentUploadMapping";
 import { getVehicleCardImage } from "../assets/vehicleImages";
 import { reconcileOfflineLeads } from "../services/LeadService";
+import { submitVehicleDetails } from "../services/VehicleDetailService";
+import { SyncManager } from "../services/Syncmanager";
+import { useAppStore } from "../store/AppStore";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TYPES
@@ -356,6 +362,7 @@ const ValuationPage = () => {
   const route = useRoute();
   const navigation = useNavigation();
   const { getSideQuestion } = useQuestions();
+  const { user, markMyTaskNeedsRefresh, hideLeadFromMyTask } = useAppStore();
 
   const { leadId, displayId, vehicleType, leadData } = route.params as RouteParams;
 
@@ -374,6 +381,8 @@ const ValuationPage = () => {
   const [sideUploadStatus, setSideUploadStatus] = useState<Record<string, 'pending' | 'uploaded' | 'failed'>>({});
   const [lastProcessedSide, setLastProcessedSide] = useState("");
   const processedSidesRef = useRef<Record<string, boolean>>({});
+  const [remarks, setRemarks] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // ── Init: DB se steps load karo ────────────────────────────────────────────
 
@@ -537,7 +546,7 @@ const ValuationPage = () => {
     return optionalInfoItems.every(item => !!optionalInfoQuestionAnswer?.[item.Questions || ""]);
   }, [optionalInfoItems, optionalInfoQuestionAnswer]);
 
-  const canGoNext = isAllMandatoryCaptured() && isAllInfoAnswered();
+  const canSubmit = isAllMandatoryCaptured() && isAllInfoAnswered();
 
   const isVideoRecorded = () => {
     const videoUri = getSideUpload('Video')?.localUri;
@@ -545,7 +554,37 @@ const ValuationPage = () => {
     return !!videoUri || !!videoStatus;
   };
 
-  const handleNextClick = () => {
+  // Queue me save — SyncManager photos upload hone ke baad server pe bhejta hai (offline me bhi chalta hai)
+  const submitValuation = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const currentLeadId = String(leadId);
+      const payload = {
+        Id: 1,
+        LeadId: currentLeadId,
+        Summary: remarks.trim(),
+        LeadStatus: "5", // RO Confirmation — isi se lead Valuation se aage jaati hai
+      };
+      const result = await submitVehicleDetails(user?.token || "", payload, currentLeadId, optionalInfoQuestionAnswer);
+      ToastAndroid.show(result.message, ToastAndroid.LONG);
+      if (!result.success) {
+        setIsSubmitting(false);
+        return;
+      }
+
+      SyncManager.kick().catch(e => console.warn('[ValuationPage] Sync kick failed:', e));
+      hideLeadFromMyTask(currentLeadId);
+      markMyTaskNeedsRefresh();
+      navigation.goBack();
+    } catch (e) {
+      console.error('[ValuationPage] Submit failed:', e);
+      ToastAndroid.show("Error saving data", ToastAndroid.SHORT);
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmitClick = () => {
     if (!isAllMandatoryCaptured()) {
       ToastAndroid.show("Please capture all mandatory images first", ToastAndroid.SHORT);
       return;
@@ -555,12 +594,19 @@ const ValuationPage = () => {
       return;
     }
 
-    // ✅ Video warning — show ONLY if video was NOT recorded
+    // Submit final hai — video nahi hai (ya abhi save ho rahi hai) toh pehle poochho
     if (!isVideoRecorded()) {
-      ToastAndroid.show("Video not recorded. You can continue but it's recommended.", ToastAndroid.LONG);
+      Alert.alert(
+        "Video not recorded",
+        "No video has been saved for this lead. If you just recorded one, wait until it is saved. Submit without a video?",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Submit", onPress: submitValuation },
+        ]
+      );
+      return;
     }
-    // @ts-ignore
-    navigation.navigate("VehicleDetails", { carId: leadId, leadData, vehicleType, optionalInfoAnswers: optionalInfoQuestionAnswer });
+    submitValuation();
   };
 
   // ✅ Video — Camera screen pe redirect (VideoCamera screen nahi hai navigator mein)
@@ -611,9 +657,12 @@ const ValuationPage = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       {clickableImageSides.length ? (
-        <View style={styles.mainContainer}>
+        <KeyboardAvoidingView
+          style={styles.mainContainer}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View style={styles.contentContainer}>
-            <ScrollView contentContainerStyle={styles.scrollContent}>
+            <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
               <View style={styles.headerContainer}>
                 <RNText style={styles.carIdText}>{displayId || leadId}</RNText>
               </View>
@@ -674,14 +723,32 @@ const ValuationPage = () => {
                     })}
                   </View>
                 )}
+
+                {/* REMARKS */}
+                <View style={styles.remarksContainer}>
+                  <RNText style={styles.infoRecordTitle}>Remarks</RNText>
+                  <TextInput
+                    style={styles.remarksInput}
+                    multiline
+                    placeholder="Remarks"
+                    placeholderTextColor="#999"
+                    autoCapitalize="sentences"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    value={remarks}
+                    onChangeText={setRemarks}
+                  />
+                </View>
               </View>
             </ScrollView>
           </View>
 
-          {/* NEXT BUTTON */}
+          {/* SUBMIT BUTTON */}
           <View style={[styles.nextBtnContainer]}>
-            <TouchableOpacity onPress={handleNextClick} style={[styles.nextBtn, canGoNext ? styles.nextBtnEnabled : styles.nextBtnDisabled]} activeOpacity={0.7}>
-              <RNText style={styles.nextBtnText}>Next</RNText>
+            <TouchableOpacity onPress={handleSubmitClick} disabled={isSubmitting} style={[styles.nextBtn, canSubmit && !isSubmitting ? styles.nextBtnEnabled : styles.nextBtnDisabled]} activeOpacity={0.7}>
+              {isSubmitting
+                ? <ActivityIndicator size="small" color="white" />
+                : <RNText style={styles.nextBtnText}>Submit</RNText>}
             </TouchableOpacity>
           </View>
 
@@ -729,7 +796,7 @@ const ValuationPage = () => {
               setOptionalInfoQuestionAnswer(prev => ({ ...prev, [optionalInfoModalState.Questions]: answer }));
             }}
           />
-        </View>
+        </KeyboardAvoidingView>
       ) : (
         <View style={styles.noDataContainer}>
           {isLoading ? (
@@ -774,6 +841,8 @@ const styles = StyleSheet.create({
   retakeText: { color: '#fff', fontSize: 10, fontWeight: '600' },
   infoRecordContainer: { width: "100%", paddingHorizontal: 25, marginTop: 20 },
   infoRecordTitle: { fontSize: 16, fontWeight: "600", color: COLORS.Dashboard.text.Grey, marginBottom: 12, paddingLeft: 8 },
+  remarksContainer: { width: "100%", paddingHorizontal: 25 },
+  remarksInput: { minHeight: 100, borderRadius: 8, padding: 15, fontSize: 14, color: "#000", backgroundColor: COLORS.Dashboard.bg.Grey, textAlignVertical: "top" },
   nextBtnContainer: { width: "100%", height: 80, justifyContent: "center", alignItems: "center" },
   nextBtn: { width: "70%", paddingVertical: 14, borderRadius: 10, alignItems: "center" },
   nextBtnEnabled: { backgroundColor: COLORS.Dashboard.text.Grey, opacity: 1 },

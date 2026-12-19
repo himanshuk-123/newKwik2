@@ -209,8 +209,8 @@ const ValuationListScreen = () => {
             </View>
             <Text style={[styles.detailsText, lead.detailsStatus === 'rejected' && styles.detailsTextError]}>
               {lead.detailsStatus === 'rejected'
-                ? 'Vehicle details not accepted by server'
-                : 'Submitting vehicle details…'}
+                ? 'Submission not accepted by server'
+                : 'Submitting valuation…'}
             </Text>
             <TouchableOpacity
               style={[styles.syncButton, syncingLeadId === lead.leadId && styles.syncButtonDisabled]}
@@ -234,7 +234,7 @@ const ValuationListScreen = () => {
               <MaterialCommunityIcons name="check-circle" size={18} color="#4caf50" />
               <Text style={styles.allDoneText}>Photos & video uploaded</Text>
             </View>
-            <Text style={styles.detailsText}>Vehicle details form not submitted yet</Text>
+            <Text style={styles.detailsText}>Valuation not submitted yet</Text>
           </View>
         ) : null}
       </View>
