@@ -45,7 +45,8 @@ interface DropdownApiResponse {
 }
 
 interface CarMMVApiResponse {
-  ERROR: string;
+  ERROR?: string;
+  Error?: string; // naya server "Error" bhejta hai
   MESSAGE?: string;
   DataRecord?: any[];
   DataList?: any[];
@@ -222,7 +223,8 @@ export const fetchCarMMV = async (
       ActionType: params.ActionType,
     });
 
-    if (res?.ERROR && res.ERROR !== '0') {
+    const errorFlag = res?.ERROR ?? res?.Error;
+    if (errorFlag && errorFlag !== '0') {
       return [];
     }
 

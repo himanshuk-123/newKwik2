@@ -93,8 +93,7 @@ const SPEC = {
     row: { id: D, name: C },
   },
   CarMMV: {
-    top: { ERROR: C },
-    anyOf: [['DataRecord', 'DataList']],
+    anyOf: [['ERROR', 'Error'], ['DataRecord', 'DataList']],
     list: ['DataRecord', 'DataList'],
     row: { name: C },
   },
